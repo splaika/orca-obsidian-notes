@@ -35,7 +35,9 @@ function host(vaults: string[] = [VAULT], notes: Record<string, string> = NOTES,
       'notes.resolveFiles': ({ targets }) => ({ paths: targets.map((target) => (target === 'hours.json' ? 'Docs/hours.json' : null)) }),
       'notes.openFile': (params) => (opened.push(params), { opened: true }),
       'notes.tags': () => ({ tags: Array.from({ length: 30 }, (_unused, index) => ({ tag: index === 29 ? 'zeta' : `tag-${String(index).padStart(2, '0')}`, count: 30 - index })) }),
-      'notes.openInObsidian': () => ({ opened: true })
+      'notes.openInObsidian': () => ({ opened: true }),
+      'notes.rules': ({ colors }) => ({ srcs: colors.map((color) => `assets/sections/rule-${color.slice(1)}.png`) }),
+      'notes.swatches': ({ colors }) => ({ srcs: colors.map((color) => `assets/sections/swatch-${color.slice(1)}.png`) })
     }
   })
 }
@@ -419,6 +421,23 @@ test('folds and unfolds the tree while it is filtered, and the folders of the se
   assert.ok(view.find({ type: 'ListItem', text: /^Release/ }))
   await view.press({ label: 'Collapse all folders' })
   assert.equal(view.find({ type: 'ListItem', text: /^Release/ }), null)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('draws the line in each section’s color until the person turns it off', async () => {
+  const notes: Record<string, string> = { 'Docs/TODO.md': '# TODO\n\n## Goal\n\nText\n\n### Detail\n\nMore\n' }
+  const testHost = host([VAULT], notes)
+  const view = await mount(panel, { host: testHost, locale: 'en', persisted: { plugin: { vault: VAULT, lastNote: 'Docs/TODO.md' } } })
+  await view.settled()
+  const lines = () => view.findAll({ type: 'Image' }).filter((image) => String(image.props.src).startsWith('assets/sections/'))
+  assert.equal(lines().length, 2, view.summary().join(' | '))
+  await view.press({ label: 'Vaults' })
+  await view.toggle({ label: 'A line in each section’s color under its heading' })
+  assert.equal(view.persisted.plugin.sectionLines, false)
+  await view.press({ label: 'Vaults' })
+  assert.ok(view.find({ type: 'Heading', text: 'Goal' }), view.summary().join(' | '))
+  assert.equal(lines().length, 0)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

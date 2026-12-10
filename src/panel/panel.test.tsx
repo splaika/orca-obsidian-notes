@@ -1,5 +1,6 @@
 // `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
 import { assert, hostError, mockHost, mount, test } from 'orca/testing'
+import type { TreeItem } from 'orca'
 import * as panel from './panel'
 
 const VAULT = 'C:\\vault'
@@ -14,7 +15,9 @@ const searched: string[] = []
 /** What the panel asked the worker to open, in order. */
 const opened: unknown[] = []
 
-function host(vaults: string[] = [VAULT], notes: Record<string, string> = NOTES, listVaults?: () => { vaults: string[] }) {
+const DOCS: TreeItem[] = [{ key: 'Docs', label: 'Docs', icon: 'folder', children: [{ key: 'Docs/Release.md', label: 'Release' }, { key: 'Docs/TODO.md', label: 'TODO' }] }]
+
+function host(vaults: string[] = [VAULT], notes: Record<string, string> = NOTES, listVaults?: () => { vaults: string[] }, items: TreeItem[] = DOCS) {
   return mockHost({
     requests: {
       'vaults.list': listVaults || (() => ({ vaults })),
@@ -23,7 +26,7 @@ function host(vaults: string[] = [VAULT], notes: Record<string, string> = NOTES,
       'notes.tree': () => ({
         truncated: false,
         limit: 4000,
-        items: [{ key: 'Docs', label: 'Docs', icon: 'folder', children: [{ key: 'Docs/Release.md', label: 'Release' }, { key: 'Docs/TODO.md', label: 'TODO' }] }]
+        items
       }),
       'notes.read': ({ path }) => {
         if (!(path in notes)) throw hostError('invalid_params', 'note_missing')
@@ -76,6 +79,7 @@ test('adds the folder picked in the system dialog and shows its notes', async ()
 
 test('opens a note from the tree over the whole panel, with its properties, callout and links', async () => {
   const view = await mount(panel, { host: host(), locale: 'en' })
+  await view.expand({ label: 'Notes tree' }, 'Docs')
   await view.selectItem({ label: 'Notes tree' }, 'Docs/TODO.md')
   const summary = view.summary().join(' | ')
   assert.ok(summary.includes('Careful'), summary)
@@ -419,6 +423,28 @@ test('folds and unfolds the tree while it is filtered, and the folders of the se
   assert.ok(view.find({ type: 'ListItem', text: /^Release/ }))
   await view.press({ label: 'Collapse all folders' })
   assert.equal(view.find({ type: 'ListItem', text: /^Release/ }), null)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('draws a tree of more items than Orca takes in one Tree, folders loaded as they open', async () => {
+  // Four folders of 1,000 notes each, as the worker sends a large vault: 4,004 items, past the
+  // 2,000 Orca draws in one Tree.
+  const folders = ['00_HOME', '01_INBOX', '02_NOTES', '03_OUTPUTS'].map((folder) => ({
+    key: folder,
+    label: folder,
+    icon: 'folder' as const,
+    children: Array.from({ length: 1000 }, (_unused, index) => ({ key: `${folder}/note ${index}.md`, label: `note ${index}`, icon: 'file-text' as const }))
+  }))
+  const view = await mount(panel, { host: host([VAULT], NOTES, undefined, folders), locale: 'en' })
+  const tree = () => view.find({ label: 'Notes tree' })?.props.items as { key: string; hasChildren?: boolean; children?: unknown[] }[] | undefined
+  assert.deepEqual(view.warnings, [])
+  assert.ok(tree(), view.summary().join(' | '))
+  assert.deepEqual(tree()!.map((item) => [item.key, item.hasChildren, item.children]), folders.map((folder) => [folder.key, true, undefined]))
+  await view.expand({ label: 'Notes tree' }, '02_NOTES')
+  assert.equal(tree()!.find((item) => item.key === '02_NOTES')?.children?.length, 1000)
+  assert.deepEqual(view.warnings, [])
+  await view.selectItem({ label: 'Notes tree' }, '02_NOTES/note 7.md')
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

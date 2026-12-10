@@ -422,3 +422,17 @@ test('folds and unfolds the tree while it is filtered, and the folders of the se
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('keeps the head in place and takes what is below it back to the top', async () => {
+  const view = await mount(panel, { host: host(), locale: 'en', persisted: { plugin: { vault: VAULT, lastNote: 'Docs/TODO.md' } } })
+  await view.settled()
+  // Orca gives a panel no way to scroll: the box below the head is drawn again, at its top.
+  assert.equal(view.find({ testId: 'body-0' })?.props.scroll, 'y')
+  await view.press({ type: 'Button', text: '↑' })
+  assert.equal(view.find({ testId: 'body-0' }), null)
+  assert.equal(view.find({ testId: 'body-1' })?.props.scroll, 'y')
+  assert.ok(view.find({ type: 'Heading', text: 'TODO' }), view.summary().join(' | '))
+  assert.deepEqual(view.warnings, [])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
